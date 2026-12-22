@@ -3592,7 +3592,8 @@
                       "type": "string"
                     },
                     "explorer": {
-                      "type": "string"
+                      "type": "string",
+                      "nullable": true
                     },
                     "paused": {
                       "type": "boolean"
@@ -7699,6 +7700,7 @@
           "Contracts"
         ],
         "summary": "Link an API contract to an on-chain Soroban escrow",
+        "description": "Requires wallet auth when enabled (401 without a valid bearer token). The authenticated address must be the contract client: a token for the freelancer or a stranger returns 403 `forbidden`. Uses the chain rate limit policy (429 `chain_rate_limited` once the chain budget is spent).",
         "parameters": [
           {
             "name": "id",
@@ -7748,6 +7750,36 @@
           },
           "400": {
             "$ref": "#/components/responses/InvalidIdempotencyKey"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated caller is not the required party for this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "404": {
             "description": "API contract or on-chain contract not found",
@@ -7803,6 +7835,21 @@
           "422": {
             "$ref": "#/components/responses/IdempotencyKeyReused"
           },
+          "429": {
+            "description": "chain_rate_limited — the chain read rate limit budget is spent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (internal_error)",
             "content": {
@@ -7833,7 +7880,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/contracts/{id}/parity": {
@@ -7842,6 +7894,7 @@
           "Contracts"
         ],
         "summary": "Check state parity between API contract and linked on-chain escrow",
+        "description": "Uses the chain rate limit policy (429 `chain_rate_limited` once the chain budget is spent).",
         "parameters": [
           {
             "name": "id",
@@ -7920,6 +7973,21 @@
               }
             }
           },
+          "429": {
+            "description": "chain_rate_limited — the chain read rate limit budget is spent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (internal_error)",
             "content": {
@@ -7964,6 +8032,8 @@
           {
             "name": "sort",
             "in": "query",
+            "required": false,
+            "description": "Sort order for the leaderboard",
             "schema": {
               "type": "string",
               "enum": [
@@ -7977,6 +8047,8 @@
           {
             "name": "minCompleted",
             "in": "query",
+            "required": false,
+            "description": "Minimum number of completed contracts",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -7986,6 +8058,8 @@
           {
             "name": "limit",
             "in": "query",
+            "required": false,
+            "description": "Page size",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -7996,28 +8070,31 @@
           {
             "name": "cursor",
             "in": "query",
+            "required": false,
+            "description": "page.nextCursor from the previous page (same sort and time window)",
             "schema": {
               "type": "string"
-            },
-            "description": "page.nextCursor from the previous page (same sort and time window)"
+            }
           },
           {
             "name": "since",
             "in": "query",
+            "required": false,
+            "description": "ISO 8601 date/timestamp lower bound (inclusive) for reviews included in the ranking; mutually exclusive with windowDays",
             "schema": {
               "type": "string",
               "format": "date-time"
-            },
-            "description": "ISO 8601 date/timestamp lower bound (inclusive) for reviews included in the ranking; mutually exclusive with windowDays"
+            }
           },
           {
             "name": "windowDays",
             "in": "query",
+            "required": false,
+            "description": "Rolling lookback window in days (positive integer); mutually exclusive with since",
             "schema": {
               "type": "integer",
               "minimum": 1
-            },
-            "description": "Rolling lookback window in days (positive integer); mutually exclusive with since"
+            }
           }
         ],
         "responses": {
@@ -10433,7 +10510,8 @@
                 "type": "string"
               },
               "explorer": {
-                "type": "string"
+                "type": "string",
+                "nullable": true
               }
             }
           },

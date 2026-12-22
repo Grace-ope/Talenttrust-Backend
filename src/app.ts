@@ -44,6 +44,7 @@ import {
   CancelBody,
   ListQuery,
   ReputationAddressParam,
+  ReputationListQuery,
   TemplateIdParam,
   CreateTemplateBody,
   UpdateTemplateBody,
@@ -914,12 +915,13 @@ export function createApp(deps: AppDeps = {}) {
       contract.client === address || contract.freelancer === address, address);
   });
   const cursorSecret = resolveCursorSecret({ authSecret: deps.authSecret, logger });
-  const contractRouteDeps = { store, eventStore, chainReader, requireAuth, requireNotPaused, requireResolveKey, maybeAttachReceipt, receiptManager, getOrigin, cursorSecret, wrapFn: wrap, jsonBody: jsonObjectBody, validateFn: validate } as const;
+  const contractRouteDeps = { store, eventStore, chainReader, allowChainRead, requireAuth, requireNotPaused, requireResolveKey, maybeAttachReceipt, receiptManager, getOrigin, cursorSecret, wrapFn: wrap, jsonBody: jsonObjectBody, validateFn: validate } as const;
   v1.use(createContractsRouter({ segment: 'actions', ...contractRouteDeps }));
   v1.get('/stats', wrap(() => store.stats()));
   v1.use(createContractsRouter({ segment: 'main1', ...contractRouteDeps }));
   v1.get(
     '/reputation',
+    validate({ query: ReputationListQuery }),
     wrap((req) =>
       store.listReputation({
         sort: req.query.sort,

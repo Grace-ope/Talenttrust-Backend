@@ -19,6 +19,7 @@ import {
   LinkEscrowBody,
   ListQuery,
   MilestoneIndexParam,
+  ReputationListQuery,
   RateBody,
   ReputationAddressParam,
   ResolveBody,
@@ -184,6 +185,31 @@ export const listQueryDocs: Record<string, ParamDoc> = {
   },
 };
 
+/** Descriptions, plus the constraints GET /reputation checks itself, for the ReputationListQuery parameters. */
+export const reputationQueryDocs: Record<string, ParamDoc> = {
+  sort: {
+    description: 'Sort order for the leaderboard',
+    schema: { type: 'string', enum: ['score', 'completed', 'average'], default: 'score' },
+  },
+  minCompleted: {
+    description: 'Minimum number of completed contracts',
+    schema: { type: 'integer', minimum: 0, default: 1 },
+  },
+  limit: { description: 'Page size', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+  cursor: {
+    description: 'page.nextCursor from the previous page (same sort and time window)',
+    schema: { type: 'string' },
+  },
+  since: {
+    description: 'ISO 8601 date/timestamp lower bound (inclusive) for reviews included in the ranking; mutually exclusive with windowDays',
+    schema: { type: 'string', format: 'date-time' },
+  },
+  windowDays: {
+    description: 'Rolling lookback window in days (positive integer); mutually exclusive with since',
+    schema: { type: 'integer', minimum: 1 },
+  },
+};
+
 const fieldsError = {
   400: {
     description: 'Invalid `?fields=` value. The response body lists valid field names.',
@@ -201,7 +227,7 @@ const spec = {
     description:
       'Milestone-based escrow API for freelancers and clients. State mirrors the TalentTrust ' +
       `Soroban escrow contract on Stellar ${config.network} (${config.contractId}). ` +
-      `Explorer: ${explorerUrl()}. Data is held in memory and resets on redeploy.\n\n` +
+      `Explorer: ${explorerUrl() ?? 'unavailable for this network'}. Data is held in memory and resets on redeploy.\n\n` +
       '**Response compression**: The API compresses JSON responses ≥ 1 KB with gzip or Brotli ' +
       'when the client sends an `Accept-Encoding` header. A `Vary: Accept-Encoding` header is ' +
       'included on compressed responses.\n\n' +
@@ -985,7 +1011,7 @@ const spec = {
             network: { type: 'string' },
             rpcUrl: { type: 'string' },
             contractId: { type: 'string' },
-            explorer: { type: 'string' },
+            explorer: { type: 'string', nullable: true },
             paused: { type: 'boolean' },
             pauseSource: { type: 'string', enum: ['chain', 'env', 'none'] },
             onChain: { $ref: '#/components/schemas/OnChainStatus' },
@@ -1531,6 +1557,10 @@ const spec = {
       post: {
         tags: ['Contracts'],
         summary: 'Link an API contract to an on-chain Soroban escrow',
+        description:
+          'Requires wallet auth when enabled (401 without a valid bearer token). The authenticated address must be ' +
+          'the contract client: a token for the freelancer or a stranger returns 403 `forbidden`. ' +
+          'Uses the chain rate limit policy (429 `chain_rate_limited` once the chain budget is spent).',
         parameters: [idParam],
         requestBody: {
           required: true,
@@ -1543,6 +1573,7 @@ const spec = {
           409: errorResponse('Already linked, on-chain escrow taken, or parameters mismatch', {
             $ref: '#/components/schemas/ChainMismatchError',
           }),
+          429: errorResponse('chain_rate_limited — the chain read rate limit budget is spent'),
           503: errorResponse('Soroban RPC unavailable'),
         },
       },
@@ -1551,6 +1582,7 @@ const spec = {
       get: {
         tags: ['Contracts'],
         summary: 'Check state parity between API contract and linked on-chain escrow',
+        description: 'Uses the chain rate limit policy (429 `chain_rate_limited` once the chain budget is spent).',
         parameters: [idParam],
         responses: {
           200: {
@@ -1570,6 +1602,7 @@ const spec = {
           },
           404: errorResponse('Contract or on-chain escrow not found'),
           409: errorResponse('Contract is not linked to an on-chain escrow'),
+          429: errorResponse('chain_rate_limited — the chain read rate limit budget is spent'),
           503: errorResponse('Soroban RPC unavailable'),
         },
       },
@@ -1582,24 +1615,7 @@ const spec = {
           'score = round2((C * m + totalRating) / (C + completedContracts)) with m the global mean rating (3 when there ' +
           'are none) and C = REPUTATION_PRIOR_WEIGHT (default 5). Ties break by completedContracts desc, then address. ' +
           'Optionally filter to a recent time window with since or windowDays (mutually exclusive) using a window-specific global mean.',
-        parameters: [
-          { name: 'sort', in: 'query', schema: { type: 'string', enum: ['score', 'completed', 'average'], default: 'score' } },
-          { name: 'minCompleted', in: 'query', schema: { type: 'integer', minimum: 0, default: 1 } },
-          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
-          { name: 'cursor', in: 'query', schema: { type: 'string' }, description: 'page.nextCursor from the previous page (same sort and time window)' },
-          {
-            name: 'since',
-            in: 'query',
-            schema: { type: 'string', format: 'date-time' },
-            description: 'ISO 8601 date/timestamp lower bound (inclusive) for reviews included in the ranking; mutually exclusive with windowDays',
-          },
-          {
-            name: 'windowDays',
-            in: 'query',
-            schema: { type: 'integer', minimum: 1 },
-            description: 'Rolling lookback window in days (positive integer); mutually exclusive with since',
-          },
-        ],
+        parameters: zodParameters(ReputationListQuery, 'query', reputationQueryDocs),
         responses: {
           ...ok('Leaderboard page', {
             type: 'object',
@@ -2431,7 +2447,7 @@ const spec = {
           website: { type: 'string' },
           chain: {
             type: 'object',
-            properties: { network: { type: 'string' }, contractId: { type: 'string' }, explorer: { type: 'string' } },
+            properties: { network: { type: 'string' }, contractId: { type: 'string' }, explorer: { type: 'string', nullable: true } },
           },
           endpoints: { type: 'array', items: { type: 'string' } },
         },
@@ -2772,6 +2788,7 @@ const PROTECTED: Array<[string, string]> = [
   ['/api/v1/contracts/{id}/cancel', 'post'],
   ['/api/v1/contracts/{id}/reputation', 'post'],
   ['/api/v1/contracts/{id}/reviews', 'post'],
+  ['/api/v1/contracts/{id}/link', 'post'],
 ];
 
 /** Adds bearerAuth security plus 401/403 responses to every protected operation. */
@@ -3015,7 +3032,7 @@ export const docsHtml = `<!doctype html>
     <a href="/">Endpoints (JSON)</a>
     <a href="/openapi.json">openapi.json</a>
     <a href="${config.frontendUrl}">Website</a>
-    <a href="${explorerUrl()}">Escrow contract on stellar.expert</a>
+    ${explorerUrl() ? `<a href="${explorerUrl()}">Escrow contract on stellar.expert</a>` : ''}
   </div>
   <div id="swagger-ui"></div>
   <script src="${SWAGGER_JS}" integrity="${SWAGGER_JS_SRI}" crossorigin="anonymous"></script>
